@@ -1,6 +1,6 @@
 services:
   aieyes:
-    build: .
+    build: ./server
     ports:
       - "${AIEYES_HTTP_PORT:-8080}:8080"
 
@@ -13,7 +13,4 @@ services:
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/generate-cert.sh:/docker-entrypoint.d/generate-cert.sh:ro
-      - certs:/etc/nginx/certs
-
-volumes:
-  certs:
+      - ./nginx/certs:/etc/nginx/certs

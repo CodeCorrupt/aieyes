@@ -7,6 +7,7 @@ Open the web page on a phone and allow camera access. The phone then registers a
 ## Run
 
 ```
+cd server
 npm install
 npm start
 ```
@@ -48,7 +49,7 @@ AIEYES_HTTPS_PORT=9443 docker compose --profile nginx up
 ```
 
 1. On the phone, open `https://<computer-ip>:8443` (or the port you set).
-2. Accept the certificate warning. The certificate is created on first start and kept in the `certs` volume, so the warning only appears again if the volume is removed.
+2. Accept the certificate warning. The certificate is created on first start and kept in `nginx/certs`, so the warning only appears again if that directory is deleted.
 3. Tap **Start camera** and allow camera access.
 
 Agents can use the MCP endpoint at `http://localhost:8080/mcp` (or the `AIEYES_HTTP_PORT` you set).
