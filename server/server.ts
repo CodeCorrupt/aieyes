@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { register } from "prom-client";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
+import * as metrics from "./metrics.ts";
 
 const PORT = Number(process.env.AIEYES_HTTP_PORT ?? 8080);
 const CAPTURE_TIMEOUT_MS = 15_000;
@@ -41,6 +43,15 @@ type Camera = {
 
 // Ordered by connection time, most recent last.
 const cameras = new Map<string, Camera>();
+
+function updateCameraMetrics() {
+  const connected = [...cameras.values()].filter((camera) => camera.ws).length;
+  metrics.camerasGauge.set({ state: "connected" }, connected);
+  metrics.camerasGauge.set({ state: "disconnected" }, cameras.size - connected);
+  // Drops the series of purged cameras.
+  metrics.queuedPictures.reset();
+  for (const { id, name, queue } of cameras.values()) metrics.queuedPictures.set({ camera: id, name }, queue.length);
+}
 
 function sendState(camera: Camera) {
   const { request, message } = camera;
@@ -82,7 +93,7 @@ function buildMcpServer(): McpServer {
   mcp.registerTool(
     "list_cameras",
     { description: "List the users' phone cameras, whether each is connected, whether hands-free is on so you can use take_picture, and how many pictures are queued for you." },
-    async () => ({
+    metrics.counted("list_cameras", async () => ({
       content: [
         text(
           JSON.stringify(
@@ -96,7 +107,7 @@ function buildMcpServer(): McpServer {
           ),
         ),
       ],
-    }),
+    })),
   );
 
   mcp.registerTool(
@@ -109,13 +120,13 @@ function buildMcpServer(): McpServer {
         camera_id: cameraId,
       },
     },
-    async ({ instructions, camera_id }) => {
+    metrics.counted("request_picture", async ({ instructions, camera_id }) => {
       const camera = findCamera(camera_id);
       camera.request = { text: instructions, answered: false };
       if (camera.message?.done) camera.message = undefined;
       sendState(camera);
       return { content: [text(`${deliveryNote(camera)} Pictures already queued: ${camera.queue.length}.`)] };
-    },
+    }),
   );
 
   mcp.registerTool(
@@ -125,18 +136,20 @@ function buildMcpServer(): McpServer {
         "Take a picture yourself with the user's phone, of whatever it is pointing at. Only works while the user has hands-free turned on; otherwise use request_picture. The picture is added to the queue, so call get_pictures to see it.",
       inputSchema: { camera_id: cameraId },
     },
-    async ({ camera_id }, { signal }) => {
+    metrics.counted("take_picture", async ({ camera_id }, { signal }) => {
       const camera = findCamera(camera_id);
       if (!camera.ws) throw new Error("The user is disconnected.");
       if (!camera.handsFree) throw new Error("Hands-free is off. Use request_picture, or ask the user to turn it on.");
       const id = randomUUID();
       const arrival = once(camera.arrivals, id, { signal: AbortSignal.any([signal, AbortSignal.timeout(CAPTURE_TIMEOUT_MS)]) });
+      const stopTimer = metrics.captureTime.startTimer();
       camera.ws.send(JSON.stringify({ type: "capture", id }));
       await arrival.catch(() => {
         throw new Error("The phone did not respond in time.");
       });
+      stopTimer();
       return { content: [text("Picture taken and queued. Call get_pictures to see it.")] };
-    },
+    }),
   );
 
   mcp.registerTool(
@@ -154,7 +167,7 @@ function buildMcpServer(): McpServer {
         camera_id: cameraId,
       },
     },
-    async ({ wait_seconds, camera_id }, { signal }) => {
+    metrics.counted("get_pictures", async ({ wait_seconds, camera_id }, { signal }) => {
       const camera = findCamera(camera_id);
       const batchTimeout = AbortSignal.timeout(MAX_WAIT_SECONDS * 1000);
       if (!camera.queue.length && !camera.uploading && wait_seconds) {
@@ -186,7 +199,7 @@ function buildMcpServer(): McpServer {
           { type: "image" as const, data, mimeType: "image/jpeg" },
         ]),
       };
-    },
+    }),
   );
 
   mcp.registerTool(
@@ -200,13 +213,13 @@ function buildMcpServer(): McpServer {
         camera_id: cameraId,
       },
     },
-    async ({ message, done, camera_id }) => {
+    metrics.counted("send_message", async ({ message, done, camera_id }) => {
       const camera = findCamera(camera_id);
       if (done) camera.request = undefined;
       camera.message = { text: message, done };
       sendState(camera);
       return { content: [text(deliveryNote(camera))] };
-    },
+    }),
   );
 
   return mcp;
@@ -219,9 +232,18 @@ const server = createServer(async (req, res) => {
     // Stateless: a fresh server and transport per request.
     const mcp = buildMcpServer();
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    res.on("close", () => mcp.close());
+    // Agents keep one GET stream open for as long as they are connected.
+    const isStream = req.method === "GET" && !!req.headers.accept?.includes("text/event-stream");
+    if (isStream) metrics.agentsConnected.inc();
+    res.on("close", () => {
+      if (isStream) metrics.agentsConnected.dec();
+      mcp.close();
+    });
     await mcp.connect(transport);
     await transport.handleRequest(req, res);
+  } else if (req.url === "/metrics") {
+    updateCameraMetrics();
+    res.writeHead(200, { "content-type": register.contentType }).end(await register.metrics());
   } else {
     res.writeHead(404).end();
   }
@@ -235,6 +257,7 @@ function connectCamera(id: string, name: string, ws: WebSocket): Camera {
   camera.ws = ws;
   cameras.delete(id);
   cameras.set(id, camera);
+  metrics.cameraConnections.inc();
   console.log(`camera connected: ${name} (${id})`);
   return camera;
 }
@@ -268,6 +291,7 @@ new WebSocketServer({ server, path: "/ws" }).on("connection", (ws) => {
           camera.message = undefined;
         }
         camera.queue.push({ id, data: msg.data, addedAt: new Date(msg.addedAt), origin });
+        metrics.receivedPictures.inc({ source: msg.source === "agent" || msg.source === "upload" ? msg.source : "camera" });
         camera.arrivals.emit("picture");
         camera.arrivals.emit(id);
       }
@@ -282,11 +306,12 @@ new WebSocketServer({ server, path: "/ws" }).on("connection", (ws) => {
   ws.on("close", () => {
     clearTimeout(idleTimer);
     if (!camera || camera.ws !== ws) return;
-    const { id, name } = camera;
+    const { id, name, queue } = camera;
     camera.ws = undefined;
     setUploading(camera, 0);
     camera.purgeTimer = setTimeout(() => {
       cameras.delete(id);
+      metrics.purgedPictures.inc(queue.length);
       console.log(`camera purged: ${name} (${id})`);
     }, PURGE_AFTER_MS);
     console.log(`camera disconnected: ${name} (${id})`);

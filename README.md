@@ -22,10 +22,11 @@ Or with Docker:
 docker run -p 8080:8080 ghcr.io/codecorrupt/aieyes
 ```
 
-| Path   | What it is                     |
-| ------ | ------------------------------ |
-| `/`    | Camera page to open on a phone |
-| `/mcp` | MCP endpoint (Streamable HTTP) |
+| Path       | What it is                     |
+| ---------- | ------------------------------ |
+| `/`        | Camera page to open on a phone |
+| `/mcp`     | MCP endpoint (Streamable HTTP) |
+| `/metrics` | Prometheus metrics             |
 
 ### Docker Compose Variables
 
@@ -79,3 +80,10 @@ Example opencode config:
   }
 }
 ```
+
+## Metrics
+
+`/metrics` serves Prometheus metrics: connected phones and agents, queued pictures per phone, picture and tool call counts, and how long hands-free captures take. aieyes metrics start with `aieyes_`; the rest describe the Node.js process.
+
+- `aieyes_agents_connected` only counts agents that hold an MCP event stream open, which some clients don't do.
+- `/metrics` has no authentication and includes camera IDs. Block it in your proxy if the server is reachable by people you don't trust.
