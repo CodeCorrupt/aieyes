@@ -1,7 +1,7 @@
 {
   "name": "aieyes",
   "version": "1.0.0",
-  "description": "Let AI agents take pictures with your phone camera over MCP",
+  "description": "Let AI agents see what you photograph with your phone over MCP",
   "scripts": {
     "start": "node server.ts",
     "typecheck": "tsc"

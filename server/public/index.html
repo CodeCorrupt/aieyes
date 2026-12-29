@@ -2,95 +2,495 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#11110f">
   <title>aieyes</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23ffb84d' stroke-width='2.5'%3E%3Cpath d='M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16Z'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23ffb84d'/%3E%3C/svg%3E">
   <style>
-    body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; text-align: center; }
-    video { width: 100%; max-height: 70vh; background: #000; }
-    button { font-size: 1.2rem; padding: 0.8rem 2rem; margin: 1rem; }
-    #status { padding: 0.5rem; }
+    :root {
+      color-scheme: dark;
+      --bg: #11110f;
+      --surface: #1e1d1a;
+      --line: #35332d;
+      --text: #f5f2ea;
+      --muted: #aaa598;
+      --accent: #ffb84d;
+      --good: #7fd6a0;
+      --bad: #ff8d7a;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.45 system-ui, sans-serif;
+      overflow: hidden;
+    }
+    button { font: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    .logo { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .logo circle { fill: var(--accent); }
+
+    #welcome {
+      height: 100%;
+      max-width: 26rem;
+      margin: auto;
+      padding: 2rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    #welcome .intro { margin: auto 0; }
+    #welcome .logo { width: 4.5rem; margin-left: -0.3rem; }
+    h1 { margin: 1rem 0 0.75rem; font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.03em; text-wrap: balance; }
+    #welcome p { margin: 0; color: var(--muted); font-size: 1.05rem; text-wrap: pretty; }
+    #welcome #error { margin: 1.5rem 0 0; color: var(--bad); font-size: 1rem; }
+    #start {
+      margin-top: 2rem;
+      padding: 1rem;
+      border: 0;
+      border-radius: 1rem;
+      background: var(--accent);
+      color: #241800;
+      font-size: 1.1rem;
+      font-weight: 650;
+    }
+    #start:active { filter: brightness(0.9); }
+    #start:disabled { opacity: 0.6; }
+
+    #app {
+      height: 100%;
+      display: grid;
+      grid-template: "header" auto "prompt" auto "stage" minmax(0, 1fr) "queue" auto "controls" auto / minmax(0, 1fr);
+    }
+    header { grid-area: header; display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; }
+    header .logo { width: 1.75rem; }
+    header strong { font-size: 1.1rem; letter-spacing: -0.02em; }
+    #status { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.875rem; }
+    #status::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--bad); }
+    #status.online::before { background: var(--good); }
+
+    #stage { grid-area: stage; position: relative; background: #000; overflow: hidden; }
+    video { width: 100%; height: 100%; display: block; object-fit: contain; }
+    #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+    #prompt {
+      grid-area: prompt;
+      max-height: 25dvh;
+      padding: 0 1rem 0.75rem;
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+    }
+    #prompt-title { color: var(--muted); font-size: 0.875rem; }
+    #prompt.request #prompt-title { color: var(--accent); }
+    #prompt.done #prompt-title { color: var(--good); }
+    #prompt-text { font-size: 1.05rem; font-weight: 550; }
+    #feedback { margin-top: 0.25rem; color: var(--muted); font-size: 0.95rem; }
+
+    #queue {
+      grid-area: queue;
+      /* Fixed so the viewfinder does not resize when the queue fills or empties. */
+      height: 4.5rem;
+      margin: 0;
+      padding: 0.75rem 1rem 0;
+      display: flex;
+      gap: 0.5rem;
+      overflow-x: auto;
+      list-style: none;
+    }
+    #queue:empty::before { content: "Your photos show here until your agent has seen them"; margin: auto; color: var(--muted); font-size: 0.875rem; }
+    #queue li {
+      position: relative;
+      flex: 0 0 3.75rem;
+      border: 1px solid var(--line);
+      border-radius: 0.75rem;
+      background: var(--surface) center / cover;
+    }
+    #queue li.sending { opacity: 0.45; }
+    #queue li.seen { border-color: var(--good); }
+    #queue li.seen::after {
+      content: "Seen";
+      position: absolute;
+      inset: auto 0 0;
+      border-radius: 0 0 0.7rem 0.7rem;
+      background: var(--good);
+      color: #0d2416;
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    #controls {
+      grid-area: controls;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      justify-items: center;
+      padding: 1rem;
+    }
+    #hands-free, #upload {
+      display: grid;
+      justify-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.5rem;
+      border: 0;
+      border-radius: 0.75rem;
+      background: none;
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    #upload svg { width: 1.75rem; height: 1.75rem; fill: none; stroke: var(--text); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    #upload:disabled { opacity: 0.35; }
+    #hands-free i { width: 3rem; height: 1.75rem; padding: 0.2rem; border-radius: 1rem; background: var(--line); transition: background 0.15s; }
+    #hands-free i::before { content: ""; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--text); transition: transform 0.15s; }
+    #hands-free[aria-checked="true"] { color: var(--accent); }
+    #hands-free[aria-checked="true"] i { background: var(--accent); }
+    #hands-free[aria-checked="true"] i::before { transform: translateX(1.25rem); }
+    #shutter {
+      width: 4.75rem;
+      height: 4.75rem;
+      border: 4px solid var(--text);
+      border-radius: 50%;
+      background: var(--text);
+      background-clip: content-box;
+      padding: 4px;
+      transition: transform 0.1s;
+    }
+    #shutter:active { transform: scale(0.92); }
+    #shutter:disabled { opacity: 0.35; }
+
+    @media (orientation: landscape) and (max-height: 600px) {
+      #app { grid-template: "stage header" auto "stage prompt" minmax(0, 1fr) "stage queue" auto "stage controls" auto / minmax(0, 1fr) 19rem; }
+      #prompt { max-height: none; }
+      #controls { padding: 0.75rem 1rem; }
+    }
   </style>
 </head>
 <body>
-  <video id="video" playsinline muted></video>
-  <div id="status">Not started</div>
-  <button id="start">Start camera</button>
-  <script>
-    const MAX_WIDTH = 1600;
-    const video = document.getElementById("video");
-    const statusEl = document.getElementById("status");
-    let connected = false;
-    let lastSent = 0;
+  <main id="welcome">
+    <div class="intro">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16Z"/><circle cx="16" cy="16" r="4.5"/></svg>
+      <h1>Show your agent what you see</h1>
+      <p>Take photos whenever you like. Your agent looks at them when it’s ready, and can ask you for the shots it needs.</p>
+      <p id="error" role="alert" hidden></p>
+    </div>
+    <button id="start">Start camera</button>
+  </main>
 
-    document.getElementById("start").onclick = async (e) => {
+  <main id="app" hidden>
+    <header>
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16Z"/><circle cx="16" cy="16" r="4.5"/></svg>
+      <strong>aieyes</strong>
+      <span id="status" role="status"></span>
+    </header>
+    <div id="prompt" aria-live="polite">
+      <div id="prompt-title"></div>
+      <div id="prompt-text"></div>
+      <div id="feedback"></div>
+    </div>
+    <section id="stage">
+      <video id="video" playsinline muted></video>
+      <div id="flash"></div>
+    </section>
+    <ul id="queue" aria-label="Photos for your agent"></ul>
+    <div id="controls">
+      <button id="hands-free" role="switch" aria-checked="false"><i></i>Hands-free</button>
+      <button id="shutter" aria-label="Take photo"></button>
+      <button id="upload">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+        Upload
+      </button>
+      <input id="files" type="file" accept="image/*" multiple hidden>
+    </div>
+  </main>
+
+  <script>
+    const PAGE_VERSION = "__PAGE_VERSION__";
+    const MAX_WIDTH = 1600;
+    const THUMB_WIDTH = 160;
+    const REPLACED_CODE = 4000;
+    // Matches how long the server keeps the queue of a disconnected phone.
+    const PURGE_AFTER_MS = 30 * 60_000;
+    const $ = (id) => document.getElementById(id);
+    const video = $("video");
+
+    // Kept across reloads so the phone gets its queue back.
+    const cameraId = (localStorage.cameraId ??= randomId());
+    const thumbs = new Map();
+    // Photos the agent has not seen yet. Also kept in IndexedDB, so they can be sent again after a server restart or a reload.
+    const unseen = new Map();
+    let saved = Promise.resolve();
+    const db = new Promise((resolve, reject) => {
+      const request = indexedDB.open("aieyes", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("photos", { keyPath: "id" });
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    let state = { pictures: [] };
+    let handsFree = false;
+    let uploading = 0;
+    let ws;
+    let connection = "connecting";
+
+    // crypto.randomUUID is missing on plain HTTP pages, which still have to load to explain the problem.
+    function randomId() {
+      return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function photoStore(method, argument) {
+      const transaction = (await db).transaction("photos", "readwrite");
+      const request = transaction.objectStore("photos")[method](argument);
+      return new Promise((resolve, reject) => {
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onabort = () => reject(transaction.error);
+      });
+    }
+
+    async function loadUnseen() {
+      const photos = await photoStore("getAll");
+      for (const photo of photos.sort((a, b) => a.addedAt - b.addedAt)) {
+        unseen.set(photo.id, photo);
+        thumbs.set(photo.id, photo.thumb);
+      }
+    }
+
+    function forget(id) {
+      if (unseen.delete(id)) photoStore("delete", id);
+    }
+
+    $("start").onclick = start;
+
+    async function start() {
+      $("start").disabled = true;
+      $("error").hidden = true;
       try {
-        video.srcObject = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment", width: { ideal: 1920 } },
-        });
-        await video.play();
+        await openCamera();
+        await loadUnseen();
       } catch (err) {
-        statusEl.textContent = `Camera error: ${err.message}`;
+        $("error").textContent = cameraError(err);
+        $("error").hidden = false;
+        $("start").disabled = false;
         return;
       }
-      e.target.hidden = true;
+      $("welcome").hidden = true;
+      $("app").hidden = false;
       keepAwake();
       connect();
-    };
+      render();
+    }
+
+    async function openCamera() {
+      video.srcObject = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1440 } },
+      });
+      await video.play();
+    }
+
+    function cameraError(err) {
+      if (!window.isSecureContext) return "The camera only works over HTTPS. Open this page with an https:// address.";
+      if (err.name === "NotAllowedError") return "Camera access is blocked. Allow it in your browser settings, then try again.";
+      if (err.name === "NotFoundError") return "No camera was found on this device.";
+      return `The camera could not start: ${err.message}`;
+    }
 
     // The wake lock is released whenever the page is hidden, so take it again on return.
     function keepAwake() {
       navigator.wakeLock?.request("screen").catch(() => {});
     }
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && video.srcObject) keepAwake();
+      if (document.hidden || !video.srcObject) return;
+      keepAwake();
+      resumeCamera();
     });
 
+    // Phones can end the camera stream while the page is in the background or the photo picker is open.
+    function resumeCamera() {
+      if (video.srcObject.getVideoTracks()[0].readyState === "ended") openCamera().catch(() => {});
+    }
+
+    // Pick up where the page was before it reloaded itself for an update.
+    if (sessionStorage.resume) {
+      handsFree = JSON.parse(sessionStorage.resume).handsFree;
+      sessionStorage.removeItem("resume");
+      start();
+    }
+
+    async function reloadForUpdate() {
+      sessionStorage.resume = JSON.stringify({ handsFree });
+      await saved.catch(() => {});
+      location.reload();
+    }
+
+    function sendPhoto({ thumb, ...photo }) {
+      send({ type: "picture", ...photo });
+    }
+
+    // The server has purged photos it had before a long disconnect, so drop them here too.
+    function dropPurged() {
+      const lastOnline = Number(localStorage.lastOnline);
+      if (Date.now() - lastOnline < PURGE_AFTER_MS) return;
+      for (const { id, addedAt } of unseen.values()) if (addedAt < lastOnline) forget(id);
+    }
+
+    function send(msg) {
+      ws.send(JSON.stringify(msg));
+    }
+
     function connect() {
-      const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
       let keepAlive;
+      let synced = false;
       ws.onopen = () => {
-        connected = true;
-        // Keeps the socket from being closed as idle by proxies between pictures.
-        keepAlive = setInterval(() => ws.send(JSON.stringify({ type: "ping" })), 30_000);
-        ws.send(JSON.stringify({ type: "register", name: /iPhone/.test(navigator.userAgent) ? "iPhone" : "Phone" }));
+        connection = "online";
+        // Keeps the socket from being closed as idle.
+        keepAlive = setInterval(() => send({ type: "ping" }), 30_000);
+        send({ type: "register", id: cameraId, name: /iPhone/.test(navigator.userAgent) ? "iPhone" : "Phone", handsFree });
+        dropPurged();
         render();
       };
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
-        if (msg.type !== "capture") return;
-        ws.send(JSON.stringify({ type: "picture", requestId: msg.requestId, data: snapshot() }));
-        lastSent = Date.now();
+        localStorage.lastOnline = Date.now();
+        if (msg.type === "state") {
+          if (msg.pageVersion !== PAGE_VERSION) return reloadForUpdate();
+          state = msg;
+          for (const { id, seen } of state.pictures) if (seen) forget(id);
+          if (!synced) {
+            synced = true;
+            const known = new Set(state.pictures.map(({ id }) => id));
+            for (const photo of unseen.values()) if (!known.has(photo.id)) sendPhoto(photo);
+          }
+        } else if (msg.type === "already_seen") {
+          forget(msg.id);
+        } else if (msg.type === "capture" && handsFree) {
+          queuePhoto(msg.id, "agent", video, video.videoWidth, video.videoHeight);
+        }
         render();
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         clearInterval(keepAlive);
-        connected = false;
+        connection = ev.code === REPLACED_CODE ? "replaced" : "connecting";
         render();
-        setTimeout(connect, 2000);
+        if (connection !== "replaced") setTimeout(connect, 2000);
       };
     }
 
-    function snapshot() {
-      const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
+    function toJpeg(image, width, height, maxWidth) {
+      const scale = Math.min(1, maxWidth / width);
       const canvas = document.createElement("canvas");
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const context = canvas.getContext("2d");
+      // JPEG has no transparency, and transparent areas would turn black.
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.85);
+    }
+
+    $("shutter").onclick = () => queuePhoto(randomId(), "camera", video, video.videoWidth, video.videoHeight);
+
+    $("upload").onclick = () => $("files").click();
+    function changeUploading(by) {
+      uploading += by;
+      if (connection === "online") send({ type: "uploading", count: uploading });
+    }
+
+    $("files").oncancel = resumeCamera;
+    $("files").onchange = async () => {
+      const files = [...$("files").files];
+      // Lets the same file be chosen again.
+      $("files").value = "";
+      resumeCamera();
+      changeUploading(files.length);
+      for (const file of files) {
+        const image = new Image();
+        image.src = URL.createObjectURL(file);
+        try {
+          await image.decode();
+          queuePhoto(randomId(), "upload", image, image.naturalWidth, image.naturalHeight);
+        } catch {
+          alert(`${file.name} could not be opened as an image.`);
+        }
+        URL.revokeObjectURL(image.src);
+        changeUploading(-1);
+      }
+    };
+
+    $("hands-free").onclick = () => {
+      handsFree = !handsFree;
+      if (connection === "online") send({ type: "hands_free", on: handsFree });
+      render();
+    };
+
+    function queuePhoto(id, source, image, width, height) {
+      const photo = {
+        id,
+        source,
+        addedAt: Date.now(),
+        request: state.request?.text,
+        data: toJpeg(image, width, height, MAX_WIDTH).split(",")[1],
+        thumb: toJpeg(image, width, height, THUMB_WIDTH),
+      };
+      thumbs.set(id, photo.thumb);
+      unseen.set(id, photo);
+      saved = photoStore("put", photo);
+      if (connection === "online") sendPhoto(photo);
+      if (source !== "upload") $("flash").animate({ opacity: [0.7, 0] }, 250);
+      render();
+    }
+
+    function setText(id, text) {
+      // Rewriting unchanged text would make screen readers announce it again.
+      if ($(id).textContent !== text) $(id).textContent = text;
     }
 
     function render() {
-      if (!connected) {
-        statusEl.textContent = "Disconnected - retrying";
-      } else if (!lastSent) {
-        statusEl.textContent = "Connected - waiting for requests";
+      const { request, message, pictures } = state;
+      if (request) {
+        $("prompt").className = "request";
+        setText(
+          "prompt-title",
+          !request.answered ? "Your agent asks for" : pictures.some(({ seen }) => !seen) ? "Photo sent, waiting for your agent" : "Your agent has seen your photo",
+        );
+        setText("prompt-text", request.text);
+      } else if (message) {
+        $("prompt").className = message.done ? "done" : "";
+        setText("prompt-title", message.done ? "All done" : "Your agent says");
+        setText("prompt-text", message.text);
+      } else if (handsFree) {
+        $("prompt").className = "request";
+        setText("prompt-title", "Hands-free is on");
+        setText("prompt-text", "Point your phone at the subject. Your agent can take photos at any time.");
       } else {
-        const secs = Math.floor((Date.now() - lastSent) / 1000);
-        const ago = secs < 60 ? `${secs}s` : secs < 3600 ? `${Math.floor(secs / 60)}m` : `${Math.floor(secs / 3600)}h`;
-        statusEl.textContent = `Picture sent ${new Date(lastSent).toLocaleTimeString()} (${ago} ago)`;
+        $("prompt").className = "";
+        setText("prompt-title", "Ready when you are");
+        setText("prompt-text", "Take or upload photos any time. Your agent will look when it’s ready.");
       }
+      setText("feedback", request && message ? message.text : "");
+
+      const statuses = new Map(pictures.map(({ id, seen }) => [id, seen ? "seen" : "waiting"]));
+      for (const id of unseen.keys()) if (!statuses.has(id)) statuses.set(id, "sending");
+      $("queue").replaceChildren(
+        ...[...statuses].map(([id, status]) => {
+          const li = document.createElement("li");
+          li.className = status;
+          li.ariaLabel = status;
+          if (thumbs.has(id)) li.style.backgroundImage = `url(${thumbs.get(id)})`;
+          return li;
+        }),
+      );
+      $("queue").scrollLeft = $("queue").scrollWidth;
+
+      $("status").textContent = { online: "Connected", connecting: "Connecting…", replaced: "Open in another tab" }[connection];
+      $("status").className = connection;
+      $("shutter").disabled = connection === "replaced";
+      $("upload").disabled = connection === "replaced";
+      $("hands-free").ariaChecked = handsFree;
     }
-    setInterval(render, 1000);
   </script>
 </body>
 </html>

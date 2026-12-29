@@ -1,8 +1,12 @@
 # aieyes
 
-Lets AI agents take pictures with your phone camera over MCP.
+Lets AI agents see what you photograph with your phone, over MCP.
 
-Open the web page on a phone and allow camera access. The phone then registers as a camera. Agents connect to the MCP endpoint and call its tools to take pictures.
+Open the web page on a phone, allow camera access and take photos, or upload images already on the phone. They queue up until the agent is ready to look at them. The agent can also ask for specific photos and send you feedback, which appear on the page.
+
+Turn on **Hands-free** on the page to let the agent take photos itself. It can only do so while the switch is on.
+
+The phone keeps each photo until the agent has seen it and sends it again if the server restarts. The server keeps everything in memory only. If the phone is disconnected for 30 minutes, its queue and messages are deleted.
 
 ## Run
 
@@ -58,8 +62,13 @@ Without `--profile nginx`, `docker compose up` runs only aieyes on port 8080.
 
 ## MCP tools
 
-- `list_cameras`: lists connected cameras.
-- `take_picture`: takes a picture and returns it as a JPEG. Optional `camera_id`; defaults to the most recently connected camera.
+- `list_cameras`: lists cameras, whether each is connected and has hands-free on, and how many pictures are queued.
+- `request_picture`: asks the user for a picture, with instructions shown above the viewfinder. Returns immediately.
+- `take_picture`: takes a picture and adds it to the queue. Only works while the user has hands-free on.
+- `get_pictures`: takes all queued pictures off the queue and returns them as JPEGs. Set `wait_seconds` (up to 50) to wait for one if the queue is empty. Waits for all images of an upload in progress.
+- `send_message`: shows the user a message. Set `done` to say no more pictures are needed.
+
+All except `list_cameras` accept an optional `camera_id`, which defaults to the most recently connected camera.
 
 Example opencode config:
 
