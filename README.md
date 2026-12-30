@@ -66,7 +66,7 @@ Without `--profile nginx`, `docker compose up` runs only aieyes on port 8080.
 The camera page can be added to a phone's home screen, where it opens full screen like an app. It needs HTTPS with a certificate the phone trusts, so accepting a warning for a self-signed certificate may not be enough.
 
 - **Android:** tap **Add to home screen** on the start page. The button is greyed out until you have used the page for about 30 seconds, which is a Chrome rule. **Install** in the browser menu works before that.
-- **iPhone and iPad:** tap **Share**, then **Add to Home Screen**. The app has its own storage, so it appears as a separate camera from the browser page. iOS asks for camera access each time the app is opened.
+- **iPhone and iPad:** in Safari, tap **≡** (iOS 27) or **⋯** (iOS 26) by the address, then **Share** → **View More** → **Add to Home Screen**. The app has its own storage, so it appears as a separate camera from the browser page. iOS asks for camera access each time the app is opened.
 
 ## MCP tools
 
