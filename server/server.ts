@@ -22,6 +22,16 @@ const INDEX_SOURCE = readFileSync(new URL("public/index.html", import.meta.url),
 // Lets an open page notice that the server now has a different page, and reload.
 const PAGE_VERSION = createHash("sha256").update(INDEX_SOURCE).digest("hex");
 const INDEX_HTML = INDEX_SOURCE.replace("__PAGE_VERSION__", PAGE_VERSION);
+// Files that let phones add the page to the home screen.
+const APP_FILES = new Map(
+  ["manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"].map((name) => [
+    `/${name}`,
+    {
+      type: name.endsWith(".png") ? "image/png" : "application/manifest+json",
+      body: readFileSync(new URL(`public/${name}`, import.meta.url)),
+    },
+  ]),
+);
 
 type Picture = { id: string; data: string; addedAt: Date; origin: string };
 type Camera = {
@@ -227,8 +237,11 @@ function buildMcpServer(): McpServer {
 }
 
 const server = createServer(async (req, res) => {
+  const appFile = APP_FILES.get(req.url ?? "");
   if (req.url === "/") {
     res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }).end(INDEX_HTML);
+  } else if (appFile) {
+    res.writeHead(200, { "content-type": appFile.type }).end(appFile.body);
   } else if (req.url === "/mcp") {
     // Stateless: a fresh server and transport per request.
     const mcp = buildMcpServer();
