@@ -2,7 +2,7 @@
 
 Lets AI agents see what you photograph with your phone, over MCP.
 
-Open the web page on a phone, allow camera access and take photos, or upload images already on the phone. They queue up until the agent is ready to look at them. The agent can also ask for specific photos and send you feedback, which appear on the page.
+Open the web page on a phone, allow camera access and take photos, or upload images already on the phone. They queue up until the agent is ready to look at them, and you can delete any it hasn't seen yet. The agent can also ask for specific photos and send you feedback, which appear on the page.
 
 Turn on **Hands-free** on the page to let the agent take photos itself. It can only do so while the switch is on.
 

@@ -108,6 +108,20 @@
       border-radius: 0.75rem;
       background: var(--surface) center / cover;
     }
+    #queue button {
+      position: absolute;
+      inset: 0 0 auto auto;
+      width: 2.25rem;
+      height: 2.25rem;
+      padding: 0.2rem;
+      display: grid;
+      justify-items: end;
+      border: 0;
+      border-radius: 0.7rem;
+      background: none;
+    }
+    #queue button:focus-visible { outline-offset: -3px; }
+    #queue svg { width: 1.35rem; padding: 0.35rem; border-radius: 50%; background: rgb(0 0 0 / 0.7); stroke: #fff; stroke-width: 3; stroke-linecap: round; }
     #queue li.sending { opacity: 0.45; }
     #queue li.seen { border-color: var(--good); }
     #queue li.seen::after {
@@ -259,6 +273,12 @@
 
     function forget(id) {
       if (unseen.delete(id)) photoStore("delete", id);
+    }
+
+    function deletePhoto(id) {
+      forget(id);
+      send({ type: "delete", id });
+      render();
     }
 
     $("start").onclick = start;
@@ -474,16 +494,25 @@
 
       const statuses = new Map(pictures.map(({ id, seen }) => [id, seen ? "seen" : "waiting"]));
       for (const id of unseen.keys()) if (!statuses.has(id)) statuses.set(id, "sending");
+      const added = statuses.size > $("queue").children.length;
       $("queue").replaceChildren(
         ...[...statuses].map(([id, status]) => {
           const li = document.createElement("li");
           li.className = status;
           li.ariaLabel = status;
           if (thumbs.has(id)) li.style.backgroundImage = `url(${thumbs.get(id)})`;
+          // Offline, the page can't tell whether the agent has already seen the photo.
+          if (status !== "seen" && connection === "online") {
+            const button = document.createElement("button");
+            button.ariaLabel = "Delete photo";
+            button.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m1 1 10 10M11 1 1 11"/></svg>';
+            button.onclick = () => deletePhoto(id);
+            li.append(button);
+          }
           return li;
         }),
       );
-      $("queue").scrollLeft = $("queue").scrollWidth;
+      if (added) $("queue").scrollLeft = $("queue").scrollWidth;
 
       $("status").textContent = { online: "Connected", connecting: "Connecting…", replaced: "Open in another tab" }[connection];
       $("status").className = connection;

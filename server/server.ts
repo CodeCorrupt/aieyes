@@ -29,7 +29,7 @@ type Camera = {
   name: string;
   ws?: WebSocket;
   purgeTimer?: NodeJS.Timeout;
-  request?: { text: string; answered: boolean };
+  request?: { text: string; answerIds: Set<string> };
   message?: { text: string; done: boolean };
   handsFree: boolean;
   // Images the user has chosen to upload that have not arrived yet.
@@ -54,7 +54,8 @@ function updateCameraMetrics() {
 }
 
 function sendState(camera: Camera) {
-  const { request, message } = camera;
+  const { message } = camera;
+  const request = camera.request && { text: camera.request.text, answered: camera.request.answerIds.size > 0 };
   const pictures = [
     ...camera.seenIds.map((id) => ({ id, seen: true })),
     ...camera.queue.map(({ id }) => ({ id, seen: false })),
@@ -122,7 +123,7 @@ function buildMcpServer(): McpServer {
     },
     metrics.counted("request_picture", async ({ instructions, camera_id }) => {
       const camera = findCamera(camera_id);
-      camera.request = { text: instructions, answered: false };
+      camera.request = { text: instructions, answerIds: new Set() };
       if (camera.message?.done) camera.message = undefined;
       sendState(camera);
       return { content: [text(`${deliveryNote(camera)} Pictures already queued: ${camera.queue.length}.`)] };
@@ -156,7 +157,7 @@ function buildMcpServer(): McpServer {
     "get_pictures",
     {
       description:
-        "Take all queued pictures off the queue and return them, oldest first. The user can take pictures or upload existing images at any time, with or without a request. Set wait_seconds to wait for one if the queue is empty, and call again if none arrives. If the user is uploading several images, this waits for all of them. After reviewing, use request_picture to ask for more or send_message to give feedback or say you are done.",
+        "Take all queued pictures off the queue and return them, oldest first. The user can take pictures or upload existing images at any time, with or without a request, and can delete them until you have taken them. Set wait_seconds to wait for one if the queue is empty, and call again if none arrives. If the user is uploading several images, this waits for all of them. After reviewing, use request_picture to ask for more or send_message to give feedback or say you are done.",
       inputSchema: {
         wait_seconds: z
           .number()
@@ -287,7 +288,7 @@ new WebSocketServer({ server, path: "/ws" }).on("connection", (ws) => {
         if (msg.source !== "agent") {
           origin = msg.source === "upload" ? "uploaded by the user from their device, " : "taken by the user, ";
           origin += msg.request ? `while this request was shown: ${msg.request}` : "without a request";
-          if (camera.request) camera.request.answered = true;
+          camera.request?.answerIds.add(id);
           camera.message = undefined;
         }
         camera.queue.push({ id, data: msg.data, addedAt: new Date(msg.addedAt), origin });
@@ -296,6 +297,14 @@ new WebSocketServer({ server, path: "/ws" }).on("connection", (ws) => {
         camera.arrivals.emit(id);
       }
       if (!camera.queue.some((picture) => picture.id === id)) ws.send(JSON.stringify({ type: "already_seen", id }));
+      sendState(camera);
+    } else if (msg.type === "delete" && camera) {
+      const id = String(msg.id);
+      const index = camera.queue.findIndex((picture) => picture.id === id);
+      if (index !== -1) {
+        camera.queue.splice(index, 1);
+        camera.request?.answerIds.delete(id);
+      }
       sendState(camera);
     } else if (msg.type === "ping") {
       // Reply so proxies see traffic in both directions.
